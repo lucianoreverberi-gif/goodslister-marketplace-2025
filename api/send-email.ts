@@ -4,11 +4,15 @@ import { Resend } from 'resend';
 const resend = new Resend(process.env.RESEND_API_KEY);
 
 const COLORS = {
+  cyan: '#06b6d4',
   blue: '#0ea5e9',
+  blueDark: '#0284c7',
   dark: '#0f172a',
   white: '#ffffff',
   gray: '#f8fafc',
+  border: '#e2e8f0',
   text: '#334155',
+  muted: '#64748b',
 };
 
 const LOGO_URL = 'https://vmne9ccmbthkpv5j.public.blob.vercel-storage.com/logo-small--1--MnlsGxlWIgTb1QEODk0NpwnrxnrX29.jpg';
@@ -21,13 +25,14 @@ const getBaseTemplate = (content: string, ctaText?: string, ctaUrl?: string) => 
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <style>
     body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; line-height: 1.6; color: ${COLORS.text}; margin: 0; padding: 0; background-color: ${COLORS.gray}; }
-    .container { max-width: 600px; margin: 0 auto; background-color: ${COLORS.white}; }
-    .header { background-color: ${COLORS.dark}; padding: 32px; text-align: center; }
-    .header img { height: 40px; }
+    .container { max-width: 600px; margin: 0 auto; background-color: ${COLORS.white}; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04); }
+    .header { background-color: ${COLORS.white}; padding: 40px 32px 32px; text-align: center; }
+    .header img { height: 44px; }
+    .header-accent { height: 4px; background: linear-gradient(90deg, ${COLORS.cyan} 0%, ${COLORS.blue} 50%, ${COLORS.cyan} 100%); }
     .content { padding: 40px 32px; }
-    .footer { background-color: ${COLORS.gray}; padding: 32px; text-align: center; font-size: 12px; color: #64748b; }
-    .card { background-color: ${COLORS.gray}; border-radius: 8px; padding: 24px; margin: 24px 0; border: 1px solid #e2e8f0; }
-    .button { background-color: ${COLORS.blue}; color: ${COLORS.white}; padding: 12px 24px; border-radius: 6px; text-decoration: none; font-weight: 600; display: inline-block; margin-top: 16px; }
+    .footer { background-color: ${COLORS.gray}; padding: 32px; text-align: center; font-size: 12px; color: ${COLORS.muted}; border-top: 1px solid ${COLORS.border}; }
+    .card { background-color: ${COLORS.gray}; border-radius: 12px; padding: 28px; margin: 24px 0; border: 1px solid ${COLORS.border}; }
+    .button { background: linear-gradient(135deg, ${COLORS.blue} 0%, ${COLORS.blueDark} 100%); color: ${COLORS.white}; padding: 14px 28px; border-radius: 8px; text-decoration: none; font-weight: 600; display: inline-block; margin-top: 16px; box-shadow: 0 2px 8px rgba(14, 165, 233, 0.25); }
     h1 { color: ${COLORS.dark}; font-size: 24px; margin-top: 0; }
     .info-row { margin-bottom: 8px; display: flex; justify-content: space-between; }
     .info-label { font-weight: 600; color: #64748b; }
@@ -39,6 +44,7 @@ const getBaseTemplate = (content: string, ctaText?: string, ctaUrl?: string) => 
     <div class="header">
       <img src="${LOGO_URL}" alt="Goodslister">
     </div>
+    <div class="header-accent"></div>
     <div class="content">
       ${content}
       ${ctaText && ctaUrl ? `<div style="text-align: center; margin-top: 32px;"><a href="${ctaUrl}" class="button">${ctaText}</a></div>` : ''}
