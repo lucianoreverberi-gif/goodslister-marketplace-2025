@@ -11,6 +11,34 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   } = req.body || {};
 
   try {
+    // ---------- GUARD 1: idempotency (duplicate suppression) ----------
+    // Reject POSTs that duplicate (renter, listing, startDate) within the last 60s.
+    // Fixes the Dec 2026 bug where 7 identical bookings were created from a scripted
+    // double/triple-click burst. Returns the existing booking id for a clean client UX.
+    const dup = await sql`SELECT id FROM bookings WHERE renter_id = ${renterId} AND listing_id = ${listingId} AND start_date = ${startDate} AND created_at > NOW() - INTERVAL '60 seconds' LIMIT 1`;
+    if (dup.rows.length > 0) {
+      console.warn('[bookings/create] duplicate blocked', { renterId, listingId, startDate, existingId: dup.rows[0].id, ip: req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || null });
+      return res.status(200).json({ success: true, deduplicated: true, booking: { id: dup.rows[0].id, listingId, renterId, startDate, endDate, totalPrice, status: 'pending' } });
+    }
+
+    // ---------- GUARD 2: server-side price sanity ----------
+    // Reject when client totalPrice is less than 50% of (listing unit price * days).
+    // Fixes the $10-for-a-$50-kayak attack where the client manipulated totalPrice.
+    // Full server-authoritative pricing lands in Sprint 1 with the Firebase-auth refactor.
+    const lp = await sql`SELECT price_per_day, price_per_hour, pricing_type FROM listings WHERE id = ${listingId} LIMIT 1`;
+    if (lp.rows.length === 0) {
+      return res.status(404).json({ error: 'Listing not found' });
+    }
+    const lr = lp.rows[0];
+    const days = Math.max(1, Math.ceil((new Date(endDate).getTime() - new Date(startDate).getTime()) / 86400000));
+    const unit = lr.pricing_type === 'hourly' ? parseFloat(lr.price_per_hour || '0') : parseFloat(lr.price_per_day || '0');
+    const expectedBase = unit * days;
+    if (expectedBase > 0 && (totalPrice ?? 0) < expectedBase * 0.5) {
+      console.warn('[bookings/create] price-guard blocked', { listingId, renterId, clientTotal: totalPrice, expectedBase, ip: req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || null });
+      return res.status(400).json({ error: 'totalPrice below allowed minimum for this listing', expected: expectedBase, received: totalPrice });
+    }
+
+    // ---------- Original flow ----------
     const id = `book-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 
     await sql`
