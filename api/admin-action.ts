@@ -1,5 +1,10 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { sql } from '@vercel/postgres';
+import { tryVerifyAuth, isAuthEnforced } from '../lib/verifyAuth';
+
+// Admin whitelist — matches /api/admin/listings-moderation. Keep in sync.
+// Long-term this should move to a `role` column on the users table.
+const ADMIN_EMAILS = ['lucianoreverberi@gmail.com'];
 
 export default async function handler(
   request: VercelRequest,
@@ -7,6 +12,22 @@ export default async function handler(
 ) {
   if (request.method !== 'POST') {
     return response.status(405).json({ error: 'Method not allowed' });
+  }
+
+  // ---------- GUARD: admin-only endpoint ----------
+  // Pre-Dec-2026 this had ZERO auth: anyone could flip is_id_verified on any
+  // user, overwrite the site logo, or edit any profile. In enforcement mode
+  // we require a Firebase ID token whose email is in the admin whitelist.
+  if (isAuthEnforced()) {
+    const authed = await tryVerifyAuth(request);
+    if (!authed || !authed.email || !ADMIN_EMAILS.includes(authed.email.toLowerCase())) {
+      console.warn('[admin-action] unauthorised attempt', {
+        hasToken: Boolean(authed),
+        email: authed?.email || null,
+        ip: request.headers['x-forwarded-for'] || null,
+      });
+      return response.status(403).json({ error: 'Admin access required' });
+    }
   }
 
   try {
