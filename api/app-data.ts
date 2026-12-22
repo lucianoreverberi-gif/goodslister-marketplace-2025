@@ -35,7 +35,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const users = usersQuery.rows.map(row => ({
       id: row.id,
       name: row.name,
-      email: row.email,
+      // email intentionally stripped from public dump to prevent address-harvesting.
+      // Authenticated endpoints (TODO Sprint 1: /api/user/me) should return self-email.
+      email: undefined,
       registeredDate: row.registered_date ? new Date(row.registered_date).toISOString().split('T')[0] : '',
       avatarUrl: row.avatar_url,
       isEmailVerified: row.is_email_verified,
@@ -111,7 +113,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         securityDeposit: row.deposit_amount != null ? Number(row.deposit_amount) : (listing?.securityDeposit || 0),
         depositStatus: row.deposit_hold_status || 'held',
         depositHoldStatus: row.deposit_hold_status || 'held',
-        stripeDepositPaymentIntentId: row.stripe_deposit_payment_intent_id,
+        // Payment-intent IDs are sensitive Stripe references — do not leak publicly.
+        // TODO Sprint 1: expose via /api/user/me only for the booking's renter/host.
+        stripeDepositPaymentIntentId: null,
         // Dual-signature fields
         renterSignedAt: row.renter_signed_at ? new Date(row.renter_signed_at).toISOString() : null,
         renterSignatureUrl: row.renter_signature_url || null,
