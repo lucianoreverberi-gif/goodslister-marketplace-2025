@@ -1,14 +1,29 @@
 import { sql } from '@vercel/postgres';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { tryVerifyAuth, effectiveUserId, isAuthEnforced } from '../../lib/verifyAuth';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
-  const { 
-    listingId, renterId, startDate, endDate, totalPrice, 
-    amountPaidOnline, balanceDueOnSite, paymentMethod, 
-    protectionType, protectionFee, securityDeposit, stripePaymentIntentId, stripeDepositPaymentIntentId 
-  } = req.body || {};
+  const body = req.body || {};
+  const {
+    listingId, startDate, endDate, totalPrice,
+    amountPaidOnline, balanceDueOnSite, paymentMethod,
+    protectionType, protectionFee, securityDeposit, stripePaymentIntentId, stripeDepositPaymentIntentId
+  } = body;
+
+  // ---------- GUARD 0: identity ----------
+  // The renter id MUST come from a verified Firebase ID token when Firebase
+  // Admin is configured. We keep accepting body.renterId while rolling out,
+  // so a client that hasn't started sending tokens yet still works.
+  const authed = await tryVerifyAuth(req);
+  const renterId = effectiveUserId(authed, body.renterId, 'bookings/create', req);
+  if (isAuthEnforced() && !authed) {
+    return res.status(401).json({ error: 'Authentication required' });
+  }
+  if (!renterId) {
+    return res.status(400).json({ error: 'renterId is required (or send Authorization: Bearer <firebase-id-token>)' });
+  }
 
   try {
     // ---------- GUARD 1: idempotency (duplicate suppression) ----------
