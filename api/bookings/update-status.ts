@@ -1,11 +1,45 @@
 import { sql } from '@vercel/postgres';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { tryVerifyAuth, effectiveUserId, isAuthEnforced } from '../../lib/verifyAuth';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   try {
     const { bookingId, status } = req.body;
+    if (!bookingId || !status) {
+      return res.status(400).json({ error: 'bookingId and status are required' });
+    }
+
+    // ---------- GUARD: only a participant (renter or listing owner) may change status ----------
+    // Load the booking up front so we can authorize AND use its fields for the email step below.
+    const bookingQ = await sql`SELECT listing_id, renter_id, start_date, end_date, total_price FROM bookings WHERE id = ${bookingId} LIMIT 1`;
+    if (bookingQ.rows.length === 0) {
+      return res.status(404).json({ error: 'Booking not found' });
+    }
+    const booking = bookingQ.rows[0];
+    const listingOwnerQ = booking.listing_id
+      ? await sql`SELECT owner_id FROM listings WHERE id = ${booking.listing_id} LIMIT 1`
+      : { rows: [] as any[] };
+    const ownerId = listingOwnerQ.rows[0]?.owner_id ?? null;
+
+    const authed = await tryVerifyAuth(req);
+    const actorId = effectiveUserId(authed, req.body?.actorId || req.body?.userId, 'bookings/update-status', req);
+    if (isAuthEnforced() && !authed) {
+      return res.status(401).json({ error: 'Authentication required' });
+    }
+    if (actorId && actorId !== booking.renter_id && actorId !== ownerId) {
+      console.warn('[bookings/update-status] participant mismatch', {
+        bookingId, actorId, renterId: booking.renter_id, ownerId,
+        ip: req.headers['x-forwarded-for'] || null,
+      });
+      // Only enforce when auth is on OR the frontend explicitly sent an actorId.
+      // Prevents a silent block while callers are mid-rollout to actorId.
+      if (isAuthEnforced() || (req.body?.actorId || req.body?.userId)) {
+        return res.status(403).json({ error: 'Only the renter or listing owner can change this booking status' });
+      }
+    }
+
     await sql`UPDATE bookings SET status = ${status} WHERE id = ${bookingId}`;
 
     // ========== EMAIL NOTIFICATIONS (fire-and-forget) ==========

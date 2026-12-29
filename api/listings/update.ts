@@ -1,14 +1,40 @@
 import { sql } from '@vercel/postgres';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { tryVerifyAuth, effectiveUserId, isAuthEnforced } from '../../lib/verifyAuth';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   try {
     const { listing } = req.body;
-    
+    if (!listing || !listing.id) {
+      return res.status(400).json({ error: 'listing.id is required' });
+    }
+
+    // ---------- GUARD: only the listing owner (or admin) may update ----------
+    const ownerQ = await sql`SELECT owner_id FROM listings WHERE id = ${listing.id} LIMIT 1`;
+    if (ownerQ.rows.length === 0) {
+      return res.status(404).json({ error: 'Listing not found' });
+    }
+    const ownerId = ownerQ.rows[0].owner_id;
+
+    const authed = await tryVerifyAuth(req);
+    const actorId = effectiveUserId(authed, req.body?.actorId || req.body?.userId, 'listings/update', req);
+    if (isAuthEnforced() && !authed) {
+      return res.status(401).json({ error: 'Authentication required' });
+    }
+    if (actorId && actorId !== ownerId) {
+      console.warn('[listings/update] ownership mismatch', {
+        listingId: listing.id, actorId, ownerId,
+        ip: req.headers['x-forwarded-for'] || null,
+      });
+      if (isAuthEnforced() || (req.body?.actorId || req.body?.userId)) {
+        return res.status(403).json({ error: 'You do not own this listing' });
+      }
+    }
+
     await sql`
-      UPDATE listings SET 
+      UPDATE listings SET
         title = ${listing.title}, 
         description = ${listing.description}, 
         category = ${listing.category}, 

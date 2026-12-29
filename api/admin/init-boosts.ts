@@ -6,8 +6,14 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 // Idempotent - safe to run multiple times
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  // SECURITY: previously fell back to a hardcoded public-string default
+  // ('goodslister-setup-2026') which made this migration endpoint callable by
+  // anyone who read the source. Now the SETUP_TOKEN env var MUST be set.
+  const expected = process.env.SETUP_TOKEN;
+  if (!expected) {
+    return res.status(500).json({ error: 'SETUP_TOKEN env var not configured' });
+  }
   const token = req.query.secret;
-  const expected = process.env.SETUP_TOKEN || 'goodslister-setup-2026';
   if (token !== expected) {
     return res.status(401).json({ error: 'Unauthorized. Pass ?secret=<SETUP_TOKEN>' });
   }
